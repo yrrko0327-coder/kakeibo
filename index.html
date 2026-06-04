@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>最終版！収入・現金・クレカ対応家計簿</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: sans-serif; padding: 20px; background-color: #f5f5f5; text-align: center; color: #333; }
+        .container { background: white; padding: 20px; border-radius: 10px; max-width: 500px; margin: 0 auto; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        input, select, button { width: 100%; padding: 12px; margin: 6px 0; border: 1px solid #ccc; border-radius: 5px; font-size: 16px; box-sizing: border-box; }
+        button { background-color: #28a745; color: white; border: none; cursor: pointer; font-weight: bold; }
+        button:hover { background-color: #218838; }
+        
+        .flex-container { display: flex; gap: 10px; }
+        .flex-container input, .flex-container select { width: 50%; }
+        
+        label { font-size: 14px; font-weight: bold; display: block; text-align: left; margin-top: 10px; }
+
+        /* 収入・支出切り替えスイッチ */
+        .type-selector { display: flex; background: #eee; border-radius: 5px; padding: 3px; margin: 10px 0; }
+        .type-btn { background: none; color: #666; margin: 0; padding: 10px; font-size: 15px; }
+        .type-btn.active-inc { background: #0056b3; color: white; }
+        .type-btn.active-exp { background: #dc3545; color: white; }
+
+        .config-section { background: #e9ecef; padding: 15px; border-radius: 5px; margin: 15px 0; text-align: left; border: 1px solid #ddd; }
+        .config-title { font-weight: bold; margin-bottom: 10px; color: #495057; display: flex; justify-content: space-between; }
+        
+        .tab-container { display: flex; justify-content: space-around; margin: 15px 0; }
+        .tab-btn { width: 28%; padding: 8px; font-size: 14px; background-color: #6c757d; border-radius: 5px; margin: 0; }
+        .tab-btn.active { background-color: #212529; }
+        .chart-container { margin: 20px 0; position: relative; width: 100%; height: 260px; }
+        
+        ul { list-style: none; padding: 0; text-align: left; }
+        li { background: #eee; padding: 10px; margin: 5px 0; border-radius: 5px; display: flex; justify-content: space-between; font-size: 13px; align-items: center; }
+        .clear-btn { background-color: #dc3545; font-size: 12px; padding: 5px; width: auto; margin-top: 20px; }
+        .card-list-item { background: #fff; padding: 5px 10px; margin: 5px 0; border-radius: 4px; display: flex; justify-content: space-between; font-size: 13px; border-left: 4px solid #007bff; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2>💰 収支管理マイアプリ</h2>
+        
+        <div class="config-section">
+            <div class="config-title"><span>設定：クレジットカードの種類を追加</span></div>
+            <input type="text" id="newCardName" placeholder="カード名 (例: 楽天カード)" style="padding: 8px;">
+            <div class="flex-container">
+                <select id="newCardClosingDay">
+                    <option value="99">締め日: 月末</option>
+                    <option value="10">締め日: 10日</option>
+                    <option value="15">締め日: 15日</option>
+                    <option value="20">締め日: 20日</option>
+                </select>
+                <select id="newCardPaymentMonth">
+                    <option value="1">支払月: 翌月</option>
+                    <option value="2">支払月: 翌々月</option>
+                </select>
+            </div>
+            <button onclick="addCardType()" style="background-color: #6c757d; padding: 8px; margin-top: 5px;">カードを追加</button>
+            <div id="cardListArea" style="margin-top: 10px;"></div>
+        </div>
+
+        <hr>
+
+        <div class="type-selector">
+            <button id="typeIncome" class="type-btn" onclick="toggleTxType('income')">＋ 収入</button>
+            <button id="typeExpense" class="type-btn active-exp" onclick="toggleTxType('expense')">− 支出</button>
+        </div>
+
+        <label>📅 日付：</label>
+        <input type="date" id="useDate" />
+
+        <label id="amountLabel">💰 金額（支出）：</label>
+        <input type="number" id="amount" placeholder="金額を入力" />
+        
+        <div class="flex-container">
+            <select id="category">
+                </select>
+            
+            <select id="payMethod" onchange="toggleCreditOption()">
+                <option value="cash">現金</option>
+            </select>
+        </div>
+
+        <div id="creditOptionArea" class="config-section" style="display: none; margin: 8px 0; background: #fff3cd;">
+            <div class="config-title" style="color: #856404;">⚠️ クレカ支払い設定</div>
+            <select id="creditType" onchange="togglePayCount()">
+                <option value="once">一括払い</option>
+                <option value="split">分割払い</option>
+                <option value="fixed">毎月定額払い</option>
+            </select>
+            <div id="payCountArea" style="display:none; margin-top: 10px;">
+                <label id="countLabel" style="margin:0;">分割回数：</label>
+                <input type="number" id="payCountValue" value="1">
+            </div>
+        </div>
+
+        <button id="submitBtn" onclick="addLog()" style="margin-top: 10px; background-color: #dc3545;">記録する</button>
+
+        <hr>
+
+        <h3>📊 収支レポート</h3>
+        <div class="tab-container">
+            <button class="tab-btn" id="btn-day" onclick="changePeriod('day')">日ごと</button>
+            <button class="tab-btn active" id="btn-month" onclick="changePeriod('month')">月ごと</button>
+            <button class="tab-btn" id="btn-year" onclick="changePeriod('year')">年ごと</button>
+        </div>
+        <div class="chart-container">
+            <canvas id="myChart"></canvas>
+        </div>
+
+        <hr>
+
+        <h3>📋 最近の履歴（直近7件）</h3>
+        <ul id="logList"></ul>
+        
+        <button class="clear-btn" onclick="clearAllData()">データをすべてリセット</button>
+    </div>
+
+    <script>
+        let myChart = null;
+        let currentPeriod = 'month'; 
+        let currentTxType = 'expense'; // 'expense' or 'income'
+
+        // カテゴリーのリスト
+        const categories = {
+            income: ["給与", "賞与", "副業", "その他収入"],
+            expense: ["食費", "日用品", "交際費", "大型出費", "その他"]
+        };
+
+        window.onload = function() {
+            const today = new Date();
+            document.getElementById('useDate').value = today.toISOString().substr(0, 10);
+            
+            let savedCards = JSON.parse(localStorage.getItem('kakeiboCards_v6')) || [];
+            if(savedCards.length === 0) {
+                savedCards = [
+                    { name: "楽天カード", closingDay: 99, paymentMonth: 1 },
+                    { name: "三井住友カード", closingDay: 15, paymentMonth: 1 }
+                ];
+                localStorage.setItem('kakeiboCards_v6', JSON.stringify(savedCards));
+            }
+
+            updateCategoryOptions();
+            updateApp();
+        };
+
+        // 収入・支出ボタンの切り替え
+        function toggleTxType(type) {
+            currentTxType = type;
+            const incBtn = document.getElementById('typeIncome');
+            const expBtn = document.getElementById('typeExpense');
+            const submitBtn = document.getElementById('submitBtn');
+            const amountLabel = document.getElementById('amountLabel');
+            const payMethodSelect = document.getElementById('payMethod');
+
+            if (type === 'income') {
+                incBtn.className = "type-btn active-inc";
+                expBtn.className = "type-btn";
+                submitBtn.style.backgroundColor = "#0056b3";
+                amountLabel.innerText = "💰 金額（収入）：";
+                // 収入の時はクレカを選べないようにする（現金・口座扱い）
+                payMethodSelect.value = "cash";
+                payMethodSelect.disabled = true;
+                document.getElementById('creditOptionArea').style.display = 'none';
+            } else {
+                incBtn.className = "type-btn";
+                expBtn.className = "type-btn active-exp";
+                submitBtn.style.backgroundColor = "#dc3545";
+                amountLabel.innerText = "💰 金額（支出）：";
+                payMethodSelect.disabled = false;
+            }
+            updateCategoryOptions();
+        }
+
+        function updateCategoryOptions() {
+            const catSelect = document.getElementById('category');
+            catSelect.innerHTML = "";
+            categories[currentTxType].forEach(cat => {
+                const opt = document.createElement('option');
+                opt.value = cat;
+                opt.innerText = cat;
+                catSelect.appendChild(opt);
+            });
+        }
+
+        function addCardType() {
+            const nameInput = document.getElementById('newCardName');
+            if (!nameInput.value.trim()) { alert("カード名を入力してください"); return; }
+
+            const newCard = {
+                name: nameInput.value.trim(),
+                closingDay: Number(document.getElementById('newCardClosingDay').value),
+                paymentMonth: Number(document.getElementById('newCardPaymentMonth').value)
+            };
+
+            let savedCards = JSON.parse(localStorage.getItem('kakeiboCards_v6')) || [];
+            savedCards.push(newCard);
+            localStorage.setItem('kakeiboCards_v6', JSON.stringify(savedCards));
+            nameInput.value = "";
+            updateApp();
+        }
+
+        function updateCardDOM() {
+            const savedCards = JSON.parse(localStorage.getItem('kakeiboCards_v6')) || [];
+            const payMethodSelect = document.getElementById('payMethod');
+            const cardListArea = document.getElementById('cardListArea');
+
+            const currentVal = payMethodSelect.value;
+            payMethodSelect.innerHTML = '<option value="cash">現金</option>';
+            cardListArea.innerHTML = "";
+
+            savedCards.forEach(card => {
+                const opt = document.createElement('option');
+                opt.value = card.name;
+                opt.innerText = card.name;
+                payMethodSelect.appendChild(opt);
+                
+                const div = document.createElement('div');
+                div.className = 'card-list-item';
+                div.innerHTML = `<span><b>${card.name}</b> (${card.closingDay === 99 ? "月末" : card.closingDay + "日"}締/翌${card.paymentMonth===2?'々':''}月払)</span>`;
+                cardListArea.appendChild(div);
+            });
+            if([...payMethodSelect.options].some(o => o.value === currentVal)) {
+                payMethodSelect.value = currentVal;
+            }
+        }
+
+        function toggleCreditOption() {
+            const payMethod = document.getElementById('payMethod').value;
+            document.getElementById('creditOptionArea').style.display = (payMethod === 'cash') ? 'none' : 'block';
+            togglePayCount();
+        }
+
+        function togglePayCount() {
+            const creditType = document.getElementById('creditType').value;
+            document.getElementById('payCountArea').style.display = (creditType === 'once') ? 'none' : 'block';
+        }
+
+        // --- データ記録 ---
+        function addLog() {
+            const useDateInput = document.getElementById('useDate').value;
+            const amountInput = document.getElementById('amount');
+            const categorySelect = document.getElementById('category');
+            const payMethodSelect = document.getElementById('payMethod');
+            
+            const totalAmount = Number(amountInput.value);
+            if (!useDateInput || !totalAmount || totalAmount <= 0) { alert("入力を確認してください"); return; }
+
+            const baseDate = new Date(useDateInput + "T12:00:00");
+            let savedLogs = JSON.parse(localStorage.getItem('kakeiboData_v6')) || [];
+
+            if (currentTxType === 'income') {
+                // 【収入】利用日にそのままプラスデータとして登録
+                savedLogs.push(createLogObject(baseDate, baseDate, categorySelect.value, '収入', totalAmount));
+            } else {
+                // 【支出】
+                if (payMethodSelect.value === 'cash') {
+                    savedLogs.push(createLogObject(baseDate, baseDate, categorySelect.value, '現金', totalAmount));
+                } else {
+                    // クレカ決済
+                    const savedCards = JSON.parse(localStorage.getItem('kakeiboCards_v6')) || [];
+                    const cardConfig = savedCards.find(c => c.name === payMethodSelect.value);
+                    const creditType = document.getElementById('creditType').value;
+                    const optValue = Number(document.getElementById('payCountValue').value);
+
+                    let targetPaymentDate = calculatePaymentMonth(baseDate, cardConfig.closingDay, cardConfig.paymentMonth);
+
+                    if (creditType === 'once') {
+                        savedLogs.push(createLogObject(baseDate, targetPaymentDate, categorySelect.value, payMethodSelect.value, totalAmount));
+                    } else if (creditType === 'split') {
+                        const times = optValue || 2;
+                        const perMonthAmount = Math.floor(totalAmount / times);
+                        for (let i = 0; i < times; i++) {
+                            const futureDate = new Date(targetPaymentDate.getFullYear(), targetPaymentDate.getMonth() + i, 1);
+                            savedLogs.push(createLogObject(baseDate, futureDate, categorySelect.value, `${payMethodSelect.value}(分)`, perMonthAmount));
+                        }
+                    } else if (creditType === 'fixed') {
+                        const fixedAmount = optValue || 5000;
+                        let remaining = totalAmount; let i = 0;
+                        while (remaining > 0) {
+                            const futureDate = new Date(targetPaymentDate.getFullYear(), targetPaymentDate.getMonth() + i, 1);
+                            const currentPay = Math.min(remaining, fixedAmount);
+                            savedLogs.push(createLogObject(baseDate, futureDate, categorySelect.value, `${payMethodSelect.value}(定)`, currentPay));
+                            remaining -= currentPay; i++;
+                        }
+                    }
+                }
+            }
+
+            localStorage.setItem('kakeiboData_v6', JSON.stringify(savedLogs));
+            updateApp();
+            amountInput.value = "";
+        }
+
+        function calculatePaymentMonth(useDate, closingDay, paymentMonthOffset) {
+            let pYear = useDate.getFullYear(); let pMonth = useDate.getMonth();
+            if (closingDay !== 99 && useDate.getDate() > closingDay) pMonth += 1;
+            pMonth += paymentMonthOffset;
+            return new Date(pYear, pMonth, 1);
+        }
+
+        function createLogObject(useDate, paymentDate, category, method, amount) {
+            return {
+                category: category, method: method, amount: amount,
+                useDateStr: useDate.toLocaleDateString('ja-JP'),
+                dateStr: paymentDate.toLocaleDateString('ja-JP'),
+                monthStr: `${paymentDate.getFullYear()}/${paymentDate.getMonth() + 1}`,
+                yearStr: `${paymentDate.getFullYear()}年`
+            };
+        }
+
+        function updateApp() {
+            updateCardDOM();
+            displayLogs();
+            updateChart();
+        }
+
+        function displayLogs() {
+            const logList = document.getElementById('logList');
+            logList.innerHTML = "";
+            const savedLogs = JSON.parse(localStorage.getItem('kakeiboData_v6')) || [];
+            
+            const displayCount = Math.min(savedLogs.length, 7);
+            for (let i = savedLogs.length - 1; i >= savedLogs.length - displayCount; i--) {
+                if(i < 0) break;
+                const item = savedLogs[i];
+                const li = document.createElement('li');
+                
+                let isInc = (item.method === '収入');
+                let amtText = isInc ? `+${item.amount.toLocaleString()} 円` : `-${item.amount.toLocaleString()} 円`;
+                let amtColor = isInc ? '#0056b3' : (item.method === '現金' ? '#28a745' : '#ffc107');
+                let payInfo = isInc ? '【収入】' : (item.method === '現金' ? '【現金】' : `【${item.monthStr}引落】`);
+
+                li.innerHTML = `<div><b>[${item.method}]</b> <small>利用:${item.useDateStr}</small><br><small>${payInfo}</small> ${item.category}</div> <b style="color:${amtColor}; font-size:15px;">${amtText}</b>`;
+                logList.appendChild(li);
+            }
+        }
+
+        function changePeriod(period) {
+            currentPeriod = period;
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            document.getElementById(`btn-${period}`).classList.add('active');
+            updateChart();
+        }
+
+        // --- グラフ表示（収入、現金支出、クレカ支出の3本柱） ---
+        function updateChart() {
+            const savedLogs = JSON.parse(localStorage.getItem('kakeiboData_v6')) || [];
+            const incSummary = {};
+            const cashSummary = {};
+            const creditSummary = {};
+            const allKeys = new Set();
+
+            savedLogs.forEach(item => {
+                let key = item.dateStr;
+                if (currentPeriod === 'month') key = item.monthStr;
+                if (currentPeriod === 'year') key = item.yearStr;
+
+                allKeys.add(key);
+
+                if (item.method === '収入') {
+                    incSummary[key] = (incSummary[key] || 0) + item.amount;
+                } else if (item.method === '現金') {
+                    cashSummary[key] = (cashSummary[key] || 0) + item.amount;
+                } else {
+                    creditSummary[key] = (creditSummary[key] || 0) + item.amount;
+                }
+            });
+
+            const labels = Array.from(allKeys).sort((a, b) => new Date(a.replace('年','/1/1')) - new Date(b.replace('年','/1/1')));
+            const incData = labels.map(label => incSummary[label] || 0);
+            const cashData = labels.map(label => cashSummary[label] || 0);
+            const creditData = labels.map(label => creditSummary[label] || 0);
+
+            if (myChart) { myChart.destroy(); }
+            const ctx = document.getElementById('myChart').getContext('2d');
+            
+            if (labels.length === 0) {
+                myChart = new Chart(ctx, { type: 'bar', data: { labels: [], datasets: [] } });
+                return;
+            }
+
+            myChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: '💰 収入', data: incData, backgroundColor: '#0056b3', stack: 'Stack 0' },
+                        { label: '💵 現金支出', data: cashData, backgroundColor: '#28a745', stack: 'Stack 1' },
+                        { label: '💳 クレカ支出', data: creditData, backgroundColor: '#ffc107', stack: 'Stack 1' }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } }
+                }
+            });
+        }
+
+        function clearAllData() {
+            if(confirm("すべてのデータをリセットしますか？")) {
+                localStorage.clear();
+                location.reload();
+            }
+        }
+    </script>
+</body>
+</html>
